@@ -363,6 +363,15 @@
   .aviso-pend ul{margin:6px 0 0; padding-left:18px;}
 .quiz-opt.selected{ outline:3px solid var(--gold,#c98a2e); outline-offset:-1px; background:#fff6e0; }
 </style>
+<style>
+.aviso{border:1px solid var(--line);border-radius:var(--radius);padding:12px;margin-top:10px;}
+.aviso textarea.msg{width:100%;margin-top:8px;font:inherit;font-size:13px;}
+.aviso summary{cursor:pointer;margin-top:8px;}
+.aviso-botones{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;}
+.btn.wa{background:#12743f;color:#fff;border-color:#12743f;}
+nav.tabs{overflow-x:auto;}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 </head>
 <body>
 
@@ -383,6 +392,7 @@
   <button data-tab="evaluacion">Evaluación</button>
   <button data-tab="pendientes">Pendientes</button>
   <button data-tab="registro">Registro</button>
+  <button data-tab="padres">Padres</button>
   <button data-tab="copia">Copia de seguridad</button>
 </nav>
 
@@ -588,6 +598,11 @@
       <button class="btn" id="btnGuardarSesion">Guardar en el registro</button>
       <button class="btn outline" id="btnPDF" style="margin-left:8px;">Descargar informe PDF</button>
     </div>
+    <div class="card" id="avisosCard" style="display:none;">
+      <h2>📲 Avisar resultados a los padres</h2>
+      <p class="hint">Cada botón abre WhatsApp con el mensaje listo; usted pulsa «Enviar».</p>
+      <div id="avisosList"></div>
+    </div>
   </section>
 
   <!-- TAB: PENDIENTES -->
@@ -608,6 +623,23 @@
     </div>
   </section>
 
+  <!-- TAB: PADRES -->
+  <section id="tab-padres" style="display:none;">
+    <div class="card">
+      <h2>👪 Teléfonos de padres de familia</h2>
+      <p class="hint">Cargue su Excel de padres o escriba los números a mano (si hay dos, sepárelos con /). Se guardan solo en este dispositivo.</p>
+      <label for="claveTel">Clave para recuperar los teléfonos guardados</label>
+      <input type="text" id="claveTel" autocomplete="off" autocapitalize="off" placeholder="xxxx-xxxx-xxxx-xxxx">
+      <button type="button" class="btn gold" id="btnRecuperarTel" style="margin:8px 0 16px;">🔓 Recuperar teléfonos</button>
+      <label for="inputPadres">Cargar Excel de padres (.xlsx)</label>
+      <input type="file" id="inputPadres" accept=".xlsx,.xls">
+      <div class="status-line" id="padresStatus" role="status"></div>
+      <p class="hint" id="padresResumen"></p>
+      <input type="text" id="buscarPadre" placeholder="Buscar estudiante…" aria-label="Buscar estudiante">
+      <div id="padresList"></div>
+    </div>
+  </section>
+
   <!-- TAB: COPIA DE SEGURIDAD -->
   <section id="tab-copia" style="display:none;">
     <div class="card">
@@ -625,7 +657,7 @@
 
 <div class="footer-note">
   Evaluador formativo permanente · I.E. N.° 82019 "La Florida del Inca" · Prof. Walter Rodrigo Arribasplata Chavarry<br>
-  Los datos se guardan en este dispositivo/navegador.<br>Versión 20261019b
+  Los datos se guardan en este dispositivo/navegador.<br>Versión 20261205
 </div>
 
 <script>
@@ -1901,12 +1933,14 @@ document.getElementById('btnConfirmarFilas').addEventListener('click', ()=>{
 
 function switchTab(tab){
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active', b.dataset.tab===tab));
-  ['sesion','evaluacion','pendientes','registro','copia'].forEach(t=>{
+  ['sesion','evaluacion','pendientes','registro','padres','copia'].forEach(t=>{
     const el = document.getElementById('tab-'+t);
     if(el) el.style.display = (t===tab) ? 'block' : 'none';
   });
   if(tab==='pendientes') renderPending();
   if(tab==='registro') renderRegistro();
+  if(tab==='padres') renderPadres();
+  if(tab==='evaluacion') renderAvisos();
 }
 
 function shuffle(arr){
@@ -1972,6 +2006,8 @@ function startNextStudent(){
   quizQIndex = 0;
   quizCurrentCorrect = 0;
   quizBonusCorrect = null;
+  quizDetalle = [];
+  renderAvisos();
   // Si el estudiante había sido aplazado, continúa donde se quedó
   const par = s.parciales && s.parciales[s.seleccionados[quizQueueIndex]];
   if(par){ quizQIndex = par.qIndex; quizCurrentCorrect = par.correct; }
@@ -2112,6 +2148,7 @@ function answerQuiz(chosenIndex){
   } else {
     quizCurrentCorrect++;
   }
+  quizDetalle.push({pregunta:q.pregunta, ok:chosenIndex===q.correcta, bono:false});
   setTimeout(()=>{
     quizQIndex++;
     const CB2 = cfgArea(s.area);
@@ -2139,6 +2176,7 @@ function answerBonus(chosenIndex){
   } else {
     quizBonusCorrect = true;
   }
+  quizDetalle.push({pregunta:q.pregunta, ok:quizBonusCorrect, bono:true});
   setTimeout(finishStudent, 900);
 }
 
@@ -2161,19 +2199,14 @@ function finishStudent(){
   } else {
     nivel = nivelFromScore(pct, s.thresholds);
   }
-  const descriptor = s.rubrica[nivel] || '';
-  let bonoTexto = '';
-  if(pct === 100){
-    bonoTexto = quizBonusCorrect
-      ? ' Además, acertó la pregunta adicional y alcanza el nivel de logro destacado (AD).'
-      : ' Respondió correctamente las ${NB} preguntas base (100%), pero no acertó la pregunta adicional, por lo que se mantiene en el nivel A.';
-  }
-  const conclusion = `${student.name} obtuvo el nivel ${nivel} (${quizCurrentCorrect}/${NB} preguntas base correctas, ${pct}%) en la competencia "${s.competencia}".${bonoTexto} ${descriptor}`.trim();
-
-  s.evaluados.push({
-    studentId, nombre: student.name, fila: filaDe(s, studentId), correctas: quizCurrentCorrect, total: 5,
-    porcentaje: pct, nivel, bono: pct===100 ? quizBonusCorrect : null, conclusion
-  });
+  const registro = {
+    studentId, nombre: student.name, fila: filaDe(s, studentId), correctas: quizCurrentCorrect, total: NB,
+    porcentaje: pct, nivel, bono: pct===100 ? quizBonusCorrect : null,
+    fechaHora: new Date().toISOString(), detalle: quizDetalle.slice()
+  };
+  registro.conclusion = conclusionPorTema(s, registro);
+  const conclusion = registro.conclusion;
+  s.evaluados.push(registro);
 
   // remove from pending queue, since evaluated now
   const kS = keyDeSesion(s);
@@ -2188,9 +2221,10 @@ function finishStudent(){
         <b>${student.name}</b> <span class="badge" style="background:#e8ebf3;color:var(--navy);">Fila ${filaDe(s,studentId)}</span>
         <span style="color:var(--ink-soft); font-size:13px;">${quizCurrentCorrect}/${NB} correctas (${pct}%)${pct===100 ? (quizBonusCorrect ? ' + bono ✔' : ' + bono ✕') : ''}</span>
       </div>
-      <div class="conclusion-text">${conclusion}</div>
+      <div class="conclusion-text">${escHTML(conclusion)}</div>
     </div>
   `;
+  renderAvisos();
 
   quizQueueIndex++;
   setTimeout(startNextStudent, 1400);
@@ -2425,6 +2459,7 @@ function renderRegistro(){
         </div>
         ${s.micropractica ? `<p class="hint" style="margin:4px 0 8px;">⚡ Micropráctica: ${s.micropractica}</p>` : ''}
         ${tablas}
+        <details style="margin-top:10px;"><summary>📲 Avisar a los padres por WhatsApp</summary>${(s.evaluados||[]).map(e=>bloqueAviso(s,e)).join('')}</details>
         <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" class="btn outline small" data-pdf-ses="${s.id}">📄 Informe PDF (por filas)</button>
           <button type="button" class="btn outline small" data-retake-ses="${s.id}">🔄 Volver a tomar esta evaluación</button>
@@ -2548,7 +2583,7 @@ document.getElementById('btnRestaurarBackup').addEventListener('click', async ()
 /* ============================================================
    PWA — instalación en el celular y uso sin internet
 ============================================================ */
-const BUILD_ID = '20261118';
+const BUILD_ID = '20261205';
 (async function limpiarCacheYRegistrar(){
   // Una sola vez por versión: borra cachés del navegador y service workers anteriores.
   // NO toca los datos guardados (exámenes, registro, sesiones): esos están en localStorage.
@@ -2567,13 +2602,214 @@ const BUILD_ID = '20261118';
   }catch(e){}
   if('serviceWorker' in navigator){
     window.addEventListener('load', ()=>{
-      navigator.serviceWorker.register('sw-v20261118.js').catch(()=>{});
+      navigator.serviceWorker.register('sw-v20261205.js').catch(()=>{});
     });
     if(document.readyState === 'complete'){
-      navigator.serviceWorker.register('sw-v20261118.js').catch(()=>{});
+      navigator.serviceWorker.register('sw-v20261205.js').catch(()=>{});
     }
   }
 })();
+
+/* ============================================================
+   PADRES DE FAMILIA, CONCLUSIONES POR TEMA Y AVISOS POR WHATSAPP
+   Los teléfonos NO van en el código: se guardan solo en este dispositivo.
+============================================================ */
+let contactos = {};   // id del estudiante -> {madre:'9...', padre:'9...'}
+let quizDetalle = []; // [{pregunta, ok, bono}] del estudiante que está rindiendo
+
+async function loadContactos(){
+  try{ const r = await storage.get('contactos_padres'); contactos = JSON.parse(r.value) || {}; }catch(e){ contactos = {}; }
+}
+async function saveContactos(){
+  try{ await storage.set('contactos_padres', JSON.stringify(contactos)); return true; }catch(e){ return false; }
+}
+function escHTML(t){ return String(t==null?'':t).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function extraerCelulares(v){
+  const out = [];
+  String(v==null?'':v).split(/[\/,;|]|\by\b/).forEach(parte=>{
+    (parte.match(/9(?:[\s.\-]?\d){8}/g) || []).forEach(m=>{
+      const n = m.replace(/\D/g,''); if(!out.includes(n)) out.push(n);
+    });
+  });
+  return out;
+}
+function textoPlano(t){ const d = document.createElement('div'); d.innerHTML = String(t||''); return d.textContent.replace(/\s+/g,' ').trim(); }
+function citaPregunta(t){
+  const p = textoPlano(t);
+  return '«' + (p.length > 160 ? p.slice(0,157).trim() + '…' : p) + '»';
+}
+
+function conclusionPorTema(s, e){
+  const base = cfgArea(s.area).base;
+  const tema = (s.tema || '').trim() || 'la clase evaluada';
+  const comp = s.competencia;
+  const frases = {
+    AD: `demuestra un logro destacado en el tema «${tema}»: comprende lo trabajado y además resolvió la pregunta adicional de mayor exigencia`,
+    A:  `logró el aprendizaje esperado en el tema «${tema}» y responde con acierto a lo trabajado en clase`,
+    B:  `está en proceso de lograr el aprendizaje del tema «${tema}»: comprende una parte y todavía necesita acompañamiento`,
+    C:  `se encuentra en inicio en el tema «${tema}» y requiere apoyo cercano para comprender lo trabajado`
+  };
+  const consejos = {
+    AD: `En casa, anímelo(a) a explicar el tema «${tema}» con sus propias palabras y a plantear un ejemplo nuevo.`,
+    A:  `En casa, conversen sobre el tema «${tema}» y pídale un ejemplo de la vida diaria para afianzarlo.`,
+    B:  `En casa, repasen juntos el tema «${tema}» unos 15 minutos al día, empezando por lo que falta reforzar.`,
+    C:  `En casa, repasen paso a paso el tema «${tema}» con su cuaderno, 15 a 20 minutos al día; en el aula se le dará reforzamiento.`
+  };
+  let t = `En la competencia "${comp}", ${e.nombre} ${frases[e.nivel] || ''}. Respondió correctamente ${e.correctas} de ${base} preguntas base.`;
+  if(e.bono === false) t += ' No acertó la pregunta adicional, por lo que se mantiene en el nivel A.';
+  const det = (e.detalle || []).filter(d=>!d.bono);
+  const si = det.filter(d=>d.ok).map(d=>citaPregunta(d.pregunta));
+  const no = det.filter(d=>!d.ok).map(d=>citaPregunta(d.pregunta));
+  if(si.length) t += ` Logró responder: ${si.join('; ')}.`;
+  if(no.length) t += ` Necesita reforzar: ${no.join('; ')}.`;
+  return t + ' ' + (consejos[e.nivel] || '');
+}
+
+function fechaHoraDe(s, e){
+  if(e.fechaHora){
+    const d = new Date(e.fechaHora);
+    return { fecha: d.toLocaleDateString('es-PE',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}),
+             hora: d.toLocaleTimeString('es-PE',{hour:'2-digit',minute:'2-digit',hour12:true}) };
+  }
+  // Evaluaciones antiguas: no guardaron la hora de cada estudiante
+  const f = s.fechaSesion ? formatLogicalDate(s.fechaSesion) : new Date(s.fecha).toLocaleDateString('es-PE');
+  return { fecha: f, hora: null };
+}
+
+function mensajePara(s, e, quien){
+  const f = fechaHoraDe(s, e);
+  const saludo = quien === 'madre' ? 'Estimada madre de familia' : 'Estimado padre de familia';
+  const concl = e.detalle ? e.conclusion : conclusionPorTema(s, e);
+  return `${saludo}:\nLe informo que su menor hijo(a) *${e.nombre}* rindió la evaluación formativa.\n\n` +
+    `📘 Área: ${s.area}\n📝 Tema: ${s.tema || '—'}\n📅 Fecha: ${f.fecha}\n` + (f.hora ? `🕒 Hora: ${f.hora}\n` : '') +
+    `⭐ Nivel de logro: *${e.nivel}* (${e.correctas} de ${cfgArea(s.area).base} preguntas base)\n\n` +
+    `*Conclusión descriptiva:*\n${concl}\n\n` +
+    `Atte. Prof. Walter Rodrigo Arribasplata Chavarry\n5.° "E" · I.E. N.° 82019 "La Florida del Inca"`;
+}
+
+function bloqueAviso(s, e){
+  const c = contactos[e.studentId] || {};
+  let botones = '';
+  ['madre','padre'].forEach(q=>{
+    const nums = extraerCelulares(c[q]);
+    nums.forEach(n=>{
+      botones += `<button type="button" class="btn small wa" data-wa="${n}" data-quien="${q}">💬 Avisar a ${q === 'madre' ? 'mamá' : 'papá'}${nums.length>1 ? ' · '+n : ''}</button>`;
+    });
+  });
+  const f = fechaHoraDe(s, e);
+  return `<div class="aviso" data-ses="${escHTML(s.id||'')}" data-est="${e.studentId}">
+    <div><span class="badge ${e.nivel}">${e.nivel}</span> <b>${escHTML(e.nombre)}</b>
+      <span class="hint">· ${f.fecha}${f.hora ? ', ' + f.hora : ''}</span></div>
+    <details><summary>Ver o editar el mensaje</summary>
+      <textarea class="msg" data-quien="madre" aria-label="Mensaje para la madre" rows="10">${escHTML(mensajePara(s,e,'madre'))}</textarea>
+      <textarea class="msg" data-quien="padre" aria-label="Mensaje para el padre" rows="10">${escHTML(mensajePara(s,e,'padre'))}</textarea>
+    </details>
+    <div class="aviso-botones">${botones || '<span class="hint">Sin teléfono registrado.</span>'}
+      <button type="button" class="btn outline small" data-tel="${e.studentId}">📞 ${botones ? 'Editar' : 'Agregar'} teléfono</button></div>
+  </div>`;
+}
+
+function renderAvisos(){
+  const card = document.getElementById('avisosCard');
+  const s = state.currentSession;
+  if(!s || !s.evaluados || !s.evaluados.length){ card.style.display = 'none'; return; }
+  card.style.display = 'block';
+  document.getElementById('avisosList').innerHTML = s.evaluados.slice().reverse().map(e=>bloqueAviso(s,e)).join('');
+}
+
+function renderPadres(){
+  const box = document.getElementById('padresList');
+  const q = document.getElementById('buscarPadre').value.trim().toLowerCase();
+  const sin = ROSTER.filter(st=>{ const c = contactos[st.id]||{}; return !extraerCelulares(c.madre).length && !extraerCelulares(c.padre).length; }).length;
+  document.getElementById('padresResumen').textContent = `${ROSTER.length - sin} estudiantes con teléfono · ${sin} sin teléfono.`;
+  box.innerHTML = ROSTER.filter(st=>st.name.toLowerCase().includes(q)).map(st=>{
+    const c = contactos[st.id] || {};
+    const falta = !extraerCelulares(c.madre).length && !extraerCelulares(c.padre).length;
+    return `<div class="aviso" id="padre-${st.id}"><b>${st.num}. ${escHTML(st.name)}</b> ${falta ? '<span class="hint">⚠ sin teléfono</span>' : ''}
+      <label>Celular de la madre</label><input type="text" inputmode="tel" data-id="${st.id}" data-q="madre" value="${escHTML(c.madre||'')}" placeholder="9 dígitos">
+      <label>Celular del padre</label><input type="text" inputmode="tel" data-id="${st.id}" data-q="padre" value="${escHTML(c.padre||'')}" placeholder="9 dígitos"></div>`;
+  }).join('');
+}
+
+const normNombre = t => String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
+
+async function importarPadres(file){
+  const out = document.getElementById('padresStatus');
+  try{
+    if(!window.XLSX) throw new Error('No cargó el lector de Excel. Revise su conexión a internet.');
+    const wb = XLSX.read(await file.arrayBuffer(), {type:'array'});
+    const filas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1, defval:''});
+    const h = filas.findIndex(r=>r.some(c=>normNombre(c)==='APELLIDO PATERNO'));
+    if(h < 0) throw new Error('No encontré la columna «APELLIDO PATERNO».');
+    const cab = filas[h].map(normNombre);
+    const iPat = cab.indexOf('APELLIDO PATERNO'), iMat = cab.indexOf('APELLIDO MATERNO');
+    const cels = cab.map((c,i)=>c==='NUMERO DE CELULAR'?i:-1).filter(i=>i>=0); // 1.º padre, 2.º madre
+    if(iMat < 0 || cels.length < 2) throw new Error('Faltan columnas de apellido materno o de celular.');
+    let hallados = 0, conTel = 0;
+    filas.slice(h+1).forEach(r=>{
+      if(r.some(c=>normNombre(c)==='TRASLADADO')) return;
+      const st = ROSTER.find(x=>{ const k = _claveApellidos(x.name); return normNombre(k.pat)===normNombre(r[iPat]) && normNombre(k.mat)===normNombre(r[iMat]); });
+      if(!st) return;
+      hallados++;
+      const padre = extraerCelulares(r[cels[0]]).join(' / '), madre = extraerCelulares(r[cels[1]]).join(' / ');
+      const c = contactos[st.id] || {};
+      // Una celda vacía en el Excel no borra lo agregado a mano
+      contactos[st.id] = { madre: madre || c.madre || '', padre: padre || c.padre || '' };
+      if(madre || padre) conTel++;
+    });
+    if(!await saveContactos()) throw new Error('El navegador no permitió guardar.');
+    out.textContent = `✔ ${hallados} estudiantes reconocidos; ${conTel} con teléfono en el Excel.`;
+    renderPadres(); renderAvisos();
+  }catch(e){ out.textContent = '⚠ ' + e.message; }
+}
+
+document.getElementById('inputPadres').addEventListener('change', ev=>{ if(ev.target.files[0]) importarPadres(ev.target.files[0]); ev.target.value=''; });
+document.getElementById('buscarPadre').addEventListener('input', renderPadres);
+document.getElementById('padresList').addEventListener('change', async ev=>{
+  const i = ev.target; if(!i.dataset.id) return;
+  const nums = extraerCelulares(i.value), out = document.getElementById('padresStatus');
+  if(i.value.trim() && !nums.length){ out.textContent = '⚠ Número no válido: escriba un celular de 9 dígitos que empiece con 9.'; i.focus(); return; }
+  i.value = nums.join(' / ');
+  contactos[i.dataset.id] = Object.assign({}, contactos[i.dataset.id], {[i.dataset.q]: i.value});
+  out.textContent = await saveContactos() ? '✔ Guardado en este dispositivo.' : '⚠ No se pudo guardar.';
+});
+document.addEventListener('click', ev=>{
+  const wa = ev.target.closest('[data-wa]');
+  if(wa){
+    const msg = wa.closest('.aviso').querySelector(`textarea[data-quien="${wa.dataset.quien}"]`).value;
+    window.open(`https://wa.me/51${wa.dataset.wa}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+    return;
+  }
+  const tel = ev.target.closest('[data-tel]');
+  if(tel){
+    document.getElementById('buscarPadre').value = '';
+    switchTab('padres');
+    const el = document.getElementById('padre-'+tel.dataset.tel);
+    if(el){ el.scrollIntoView({block:'center'}); el.querySelector('input').focus({preventScroll:true}); }
+  }
+});
+
+const TELEFONOS_CIFRADOS = {"s": "qMo0kTWEDIFfLlXWMzgLAQ==", "i": "uXjuzmmcutU9/OCw", "d": "sTypK4JS0ZbH+RIEKVFaHxJ4XXirYFqMO5Amr5rKkOM2iC9GW0bN6N+sJ5sflMOQ7nRRjmLJJDN2ts1UPw/JlfwwfAXiiLUFavJjRvbSuOLVU8Hux0HT0EZlPG5OrsfLGQoKi8A3l7YugpyXORwLAXwKCkgqc1lYpXeEUPJcr7S/73hVF8nkIC9OBMC2oq5ZV+OYqIWxnPaIjw33/52/0sJRY6aG0oME8DoeAPGoq+xRs27pD67ZheCWMbYFSLEvFCzPwJUcVTS6eUcazgGLgMHBAMUd1i/tXH0yeCePPHvRLKicDZ1c1ZVEY8QGiQ5Nbq2Bfk1ISDBpS+hzlCEOhQxlq0ax9ExDQRyaX52AbiMElfCZ8re6JVPw//g8gjYzYZg056T5wLNGL1aXWeW2B9OJcs/ZJOKWjlCZjzSi67xbA5o4zYfKltc5QELUaREEtxWjsONjcJVvzQf1iL3hLQXeaWhzdb5ZYaKC4p1OBFwM1vNVqScCimhH/pYeBGnKJ451R68e/6gc4bV/pLZcw32i+fxX/u9aQMeHdIjZGulR8flCABwwOQmhYfyfb6ywET7Vd30lhH6Gqnifdyjk3UfLXSdvKobxVtYCv1AaKaETOBGRoPeBXo0A/lLfEwmaCBvQa/bQ/LQyHFzgMRuGlFrkAbXpjiZwjSkg9IKGFLX+Jzn4rvCsLSTlGqppRFxpUoYrSalXGKtR2sznTUI6/CrjnTvpssifCyz6Mzvd9IMwsH1jq2D5B2Rj+JifTZYr1mGECIdbW84SvkgGQ67WxaKQRAELA9I79XjxOFwl290cCF19QaLEgp3y/4VCKHPUoDiPs6r77KpQ7n59R62idIdCJcv8+QESGsYUs+6YEtjRuBUT8rG7pNsIjBwdYgZEI5Hac8SxqZm7GPHXhAhs1QifXOJTbUT91jGW7G7ljqku+hS+u/nkooNAdSOWoKcDYSJL9IfEMOUWvGl5b+tZITu0W4weOCmygnRs3rIWprqFM8UnoR0NbepJyar51e4BEpOD4CbtfwesSlqS2L0rZqpkKD/LsOWNGSDFugLU+hp5M49pGHrzSCTEIPCLFP5ku2uelfDRktWFA/NUxeQSs30RFtLwa5VAVEXmX0wJ6tK/ujtOOjDNmuiARmlOZ85KVqldG9Dsw8T6QxOkohu2Le5qYIxm5JKCYe46UExIsUSV4Oaqcn35XgnDEpzrK0eOHdXPju74tlmhE+zZ2+vSJMG+yfSLAbmA4NLPEVuQyuhjLpbrJzlSVaw+SHFI1hFVnUOL5SMkjwUJ0m0nSKQEEHQhDVY/uT1CbtG0EuMWKCIMU8alI5Pq7W3GwVo4V8z2YhnpK5mrq4G12aM0iFSF3BoGkUAUFWxSrhflVW21oRiHLj0jJBAZcGTH5sdlRBNgE8myk7w8h5znQCtL5dXE+0pM7rD68HWjOQtxT3GzFAWnHvcBLBhWvVZsRMSLn+o1qD5vZ+Z3/hMDsLerfdyUDEO77AbUlzUf5X/cByEcaoOM+QRPe53DfZx9JR3JtgRCJnjv1BZBuYpUd1Z/gv/pzm4GcYZFONZzBtDrkL2JpvhZBf/Qjad2WJPqO0y4TjI930I6KgjXWX94xzkyFkeE+cECRnM="};
+async function recuperarTelefonos(){
+  const out = document.getElementById('padresStatus');
+  const clave = document.getElementById('claveTel').value.trim().toLowerCase();
+  if(!clave){ out.textContent = 'Escriba la clave.'; return; }
+  try{
+    const b = t => Uint8Array.from(atob(t), c=>c.charCodeAt(0));
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({name:'PBKDF2', salt:b(TELEFONOS_CIFRADOS.s), iterations:600000, hash:'SHA-256'}, base, {name:'AES-GCM', length:256}, false, ['decrypt']);
+    const datos = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM', iv:b(TELEFONOS_CIFRADOS.i)}, key, b(TELEFONOS_CIFRADOS.d))));
+    Object.keys(datos).forEach(id=>{ // lo escrito a mano tiene prioridad
+      const c = contactos[id] || {};
+      contactos[id] = { madre: c.madre || datos[id].madre, padre: c.padre || datos[id].padre };
+    });
+    if(!await saveContactos()){ out.textContent = '⚠ El navegador no permitió guardar.'; return; }
+    document.getElementById('claveTel').value = '';
+    renderPadres(); renderAvisos();
+    out.textContent = '✔ Teléfonos recuperados en este dispositivo.';
+  }catch(e){ out.textContent = '⚠ Clave incorrecta.'; }
+}
+document.getElementById('btnRecuperarTel').addEventListener('click', recuperarTelefonos);
 
 /* ============================================================
    INIT
@@ -2581,6 +2817,7 @@ const BUILD_ID = '20261118';
 (async function init(){
   populateCompetencias();
   await loadPersisted();
+  await loadContactos();
   await checkAndResetAttendanceForNewDay();
   renderRoster();
 
