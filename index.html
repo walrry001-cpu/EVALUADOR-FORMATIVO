@@ -373,6 +373,7 @@ nav.tabs{overflow-x:auto;}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>.rec-check{display:flex;gap:10px;align-items:center;margin:10px 0 0;}.rec-check input{width:22px;height:22px;flex:none;}a.btn.wa{text-decoration:none;display:inline-block;}</style>
+<style>.rec-btn{width:100%;margin-top:10px;}</style>
 </head>
 <body>
 
@@ -475,13 +476,6 @@ nav.tabs{overflow-x:auto;}
 
       <div class="fixed-quiz-note">⚡ Cada evaluación usa <b>5 preguntas base</b> (<b>3 en Matemática</b>, por ser un área más exigente) + <b>1 pregunta adicional</b> que solo aparece cuando el estudiante acierta todas las base, y define el nivel <b>AD</b>.</div>
 
-      <label>⚡ Micropráctica diaria de refuerzo (neuroaprendizaje — 5 a 10 min, todos los días de la semana)</label>
-      <p class="hint" style="margin-top:-4px;">El cerebro retiene más por constancia que por intensidad. Escribe un reto corto de recuperación activa ligado al tema de hoy; se repite a diario (no como tarea extensa) hasta la próxima sesión.</p>
-      <div class="field-with-btn">
-        <textarea id="micropractica" rows="2" placeholder='Ej: 2 divisiones exactas sencillas por día en la libreta, revisadas al inicio de cada clase.' style="flex:1;resize:vertical;"></textarea>
-        <button class="btn outline small" id="btnSugerirMicro" type="button" style="white-space:nowrap;">💡 Sugerir</button>
-      </div>
-
       <label>Umbrales de calificación (% de aciertos en las preguntas base)</label>
       <div class="rubric-grid" id="rubricThresholds">
         <div class="rubric-cell"><div class="lvl badge C">C</div><div style="font-size:11px;color:var(--ink-soft)">hasta antes de</div><input type="number" id="thB" value="50" min="1" max="99">%</div>
@@ -582,11 +576,6 @@ nav.tabs{overflow-x:auto;}
 
   <!-- TAB: EVALUACION -->
   <section id="tab-evaluacion" style="display:none;">
-    <div class="card" id="microCard" style="display:none; border-left:4px solid var(--gold, #c98a2e);">
-      <h2>⚡ Micropráctica diaria (recordatorio)</h2>
-      <p class="hint" id="microCardText"></p>
-      <p class="hint" style="margin-top:6px;">Repite este reto corto de 5-10 min todos los días hasta la próxima sesión de evaluación. La constancia fija más el aprendizaje que una sola práctica intensa.</p>
-    </div>
     <div class="card" id="selectionCard">
       <h2>Orden de llamada de hoy (lista alfabética)</h2>
       <p class="hint" id="selectionReason">Genera una sesión primero en la pestaña "Nueva sesión".</p>
@@ -604,6 +593,7 @@ nav.tabs{overflow-x:auto;}
       <h2>📲 Avisar resultados a los padres</h2>
       <p class="hint">Cada botón abre WhatsApp con el mensaje listo; usted pulsa «Enviar».</p>
       <div id="avisosList"></div>
+      <button type="button" class="btn gold rec-btn" id="btnVerRec" style="margin-top:14px;">📋 Guardar y ver lista de recuperación</button>
     </div>
   </section>
 
@@ -669,7 +659,7 @@ nav.tabs{overflow-x:auto;}
 
 <div class="footer-note">
   Evaluador formativo permanente · I.E. N.° 82019 "La Florida del Inca" · Prof. Walter Rodrigo Arribasplata Chavarry<br>
-  Los datos se guardan en este dispositivo/navegador.<br>Versión 20261205c
+  Los datos se guardan en este dispositivo/navegador.<br>Versión 20261205d
 </div>
 
 <script>
@@ -1121,31 +1111,6 @@ function setError(msg){
   el.innerHTML = msg ? `<div class="error-box">${msg}</div>` : '';
 }
 
-/* ============================================================
-   MICROPRÁCTICA DIARIA (neuroaprendizaje — recuperación activa,
-   repaso espaciado, constancia sobre intensidad). Se sugiere una
-   plantilla corta según el área elegida; el docente la ajusta al
-   tema exacto de la clase.
-============================================================ */
-const MICRO_SUGERENCIAS = {
-  'Matemática': 'De 2 a 3 ejercicios cortos sobre "{tema}", resueltos sin ayuda en la libreta. Revisión rápida (1-2 min) al inicio de cada clase, no como tarea extensa.',
-  'Comunicación': 'Recuperación activa de 5 min: sin el cuaderno, el estudiante dice o escribe en 2-3 líneas lo que recuerda sobre "{tema}" del día anterior.',
-  'Personal Social': 'Pregunta rápida de inicio de clase (oral o escrita, 5 min): relacionar "{tema}" con un ejemplo de su propia vida o de Cajamarca.',
-  'Ciencia y Tecnología': 'Reto corto diario: explicar con sus propias palabras, en 3 frases, un concepto clave de "{tema}" trabajado en clase.',
-  'Arte y Cultura': 'Repaso breve (5 min): recordar y nombrar en voz alta los elementos vistos sobre "{tema}" antes de continuar con la práctica.',
-  'Educación Física': 'Recordar en 1 minuto, antes de iniciar, la secuencia o regla principal de "{tema}" trabajada la clase anterior.',
-  'Educación Religiosa': 'Pregunta de recuperación activa: ¿qué recuerdas sobre "{tema}"? Compartir en 2-3 frases antes de iniciar la clase.',
-  'Inglés': '3 palabras o frases cortas de "{tema}" repasadas en voz alta cada día, antes de aprender otras nuevas.',
-  'Tutoría / Convivencia': 'Reflexión breve diaria (5 min) retomando "{tema}": una situación en la que se aplicó o se pudo aplicar.',
-  'Competencias transversales': 'Autoevaluación de 3 min: ¿qué meta me puse hoy con "{tema}", qué estrategia usé y qué ajustaré mañana? Anotarlo en 2-3 líneas en la libreta.'
-};
-
-document.getElementById('btnSugerirMicro').addEventListener('click', ()=>{
-  const area = document.getElementById('area').value;
-  const tema = document.getElementById('tema').value.trim() || 'el tema de hoy';
-  const plantilla = MICRO_SUGERENCIAS[area] || 'Repaso corto de 5-10 min sobre "{tema}", repetido a diario hasta la próxima sesión (constancia, no intensidad).';
-  document.getElementById('micropractica').value = plantilla.replace('{tema}', tema);
-});
 
 /* ============================================================
    BANCO DE PREGUNTAS MANUAL (reemplaza la generación por IA,
@@ -1602,7 +1567,6 @@ function abrirExamenGuardado(it, box){
   if(d.competencia) document.getElementById('competencia').value = d.competencia;
   if(d.grado) document.getElementById('grado').value = fixGrado(d.grado);
   document.getElementById('tema').value = d.tema || '';
-  document.getElementById('micropractica').value = d.micropractica || '';
   if(d.thresholds){
     document.getElementById('thB').value = d.thresholds.B ?? 50;
     document.getElementById('thA').value = d.thresholds.A ?? 75;
@@ -1678,7 +1642,6 @@ document.getElementById('btnGuardarBanco').addEventListener('click', async ()=>{
     grado: document.getElementById('grado').value,
     competencia: document.getElementById('competencia').value.trim(),
     tema: document.getElementById('tema').value.trim(),
-    micropractica: document.getElementById('micropractica').value.trim(),
     thresholds: {
       B: Number(document.getElementById('thB').value),
       A: Number(document.getElementById('thA').value)
@@ -1727,7 +1690,6 @@ document.getElementById('btnComenzarEvaluacion').addEventListener('click', ()=>{
     preguntas: bancos.A.slice(0, cfgArea(area).total),
     preguntasB: bancos.B.slice(0, cfgArea(area).total),
     key: temaKey(area, competencia, tema),
-    micropractica: document.getElementById('micropractica').value.trim(),
     evaluados: []
   };
 
@@ -1985,13 +1947,6 @@ function preguntasActuales(){
 
 function renderQueueUI(){
   const s = state.currentSession;
-  const microCard = document.getElementById('microCard');
-  if(s.micropractica){
-    document.getElementById('microCardText').textContent = s.micropractica;
-    microCard.style.display = 'block';
-  } else {
-    microCard.style.display = 'none';
-  }
   document.getElementById('selectionReason').textContent = s.seleccion_motivo || '';
   const queueList = document.getElementById('queueList');
   queueList.innerHTML = s.seleccionados.map(id=>{
@@ -2329,13 +2284,6 @@ function generarPDF(s){
     `C: menor a ${s.thresholds.B}%  |  B: ${s.thresholds.B}%–${s.thresholds.A-1}%  |  A: ${s.thresholds.A}%–100%  |  AD: 100% + acierta la ${cfgArea(s.area).total}.ª pregunta adicional (bono)`, 180);
   doc.text(criterioLines, margin, y); y += criterioLines.length*4.5 + 4;
 
-  if(s.micropractica){
-    doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.text('Micropráctica diaria de refuerzo (neuroaprendizaje):', margin, y); y+=5;
-    doc.setFont('helvetica','normal'); doc.setFontSize(9);
-    const microLines = doc.splitTextToSize(s.micropractica, 180);
-    doc.text(microLines, margin, y); y += microLines.length*4.5 + 6;
-    doc.setFontSize(10);
-  }
 
   doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.text('Motivo de selección de estudiantes:', margin, y); y+=5;
   doc.setFont('helvetica','normal'); doc.setFontSize(9);
@@ -2473,7 +2421,6 @@ function renderRegistro(){
           <span class="title">${s.area} — ${s.competencia}${s.tema ? ' · ' + s.tema : ''}</span>
           <span class="date">${fecha}</span>
         </div>
-        ${s.micropractica ? `<p class="hint" style="margin:4px 0 8px;">⚡ Micropráctica: ${s.micropractica}</p>` : ''}
         ${tablas}
         <details style="margin-top:10px;"><summary>📲 Avisar a los padres por WhatsApp</summary>${(s.evaluados||[]).map(e=>bloqueAviso(s,e)).join('')}</details>
         <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
@@ -2522,7 +2469,6 @@ function volverATomarSesion(sesionId){
   document.getElementById('competencia').value = s.competencia;
   document.getElementById('grado').value = fixGrado(s.grado) || '5.° grado de primaria (V ciclo)';
   document.getElementById('tema').value = s.tema || '';
-  document.getElementById('micropractica').value = s.micropractica || '';
   document.getElementById('thB').value = (s.thresholds && s.thresholds.B) ?? 50;
   document.getElementById('thA').value = (s.thresholds && s.thresholds.A) ?? 75;
 
@@ -2599,7 +2545,7 @@ document.getElementById('btnRestaurarBackup').addEventListener('click', async ()
 /* ============================================================
    PWA — instalación en el celular y uso sin internet
 ============================================================ */
-const BUILD_ID = '20261205c';
+const BUILD_ID = '20261205d';
 (async function limpiarCacheYRegistrar(){
   // Una sola vez por versión: borra cachés del navegador y service workers anteriores.
   // NO toca los datos guardados (exámenes, registro, sesiones): esos están en localStorage.
@@ -2618,10 +2564,10 @@ const BUILD_ID = '20261205c';
   }catch(e){}
   if('serviceWorker' in navigator){
     window.addEventListener('load', ()=>{
-      navigator.serviceWorker.register('sw-v20261205c.js').catch(()=>{});
+      navigator.serviceWorker.register('sw-v20261205d.js').catch(()=>{});
     });
     if(document.readyState === 'complete'){
-      navigator.serviceWorker.register('sw-v20261205c.js').catch(()=>{});
+      navigator.serviceWorker.register('sw-v20261205d.js').catch(()=>{});
     }
   }
 })();
@@ -2720,6 +2666,7 @@ function bloqueAviso(s, e){
       <textarea class="msg" data-quien="madre" aria-label="Mensaje para la madre" rows="10">${escHTML(mensajePara(s,e,'madre'))}</textarea>
       <textarea class="msg" data-quien="padre" aria-label="Mensaje para el padre" rows="10">${escHTML(mensajePara(s,e,'padre'))}</textarea>
     </details>
+    ${botonRec(s, e)}
     <div class="aviso-botones">${botones || '<span class="hint">Sin teléfono registrado.</span>'}
       <button type="button" class="btn outline small" data-tel="${e.studentId}">📞 ${botones ? 'Editar' : 'Agregar'} teléfono</button></div>
   </div>`;
@@ -2888,7 +2835,7 @@ async function tomarRecuperacion(origenId){
     id:'REC'+Date.now(), fecha:new Date().toISOString(), fechaSesion:computeLogicalDate(),
     esRecuperacion:true, origenId:o.id, key:keyDeSesion(o)+'|rec|'+o.id, deseaRec:{},
     preguntas:mezclar(copia.preguntas), preguntasB:mezclar(copia.preguntasB),
-    seleccionados:ids, evaluados:[], parciales:{}, micropractica:'',
+    seleccionados:ids, evaluados:[], parciales:{},
     seleccion_motivo:`Recuperación voluntaria · ${o.tema || o.area} · ${ids.length} estudiante(s)`
   });
   document.getElementById('sesionEnCursoCard').style.display = 'none';
@@ -2906,6 +2853,34 @@ document.getElementById('tab-recuperacion').addEventListener('click', ev=>{
   if(b.dataset.recPdf) generarPDF(state.sessions.find(s=>s.id===b.dataset.recPdf));
   if(b.dataset.recDel) eliminarSesionRegistro(b.dataset.recDel).then(renderRecuperacion);
 });
+
+function botonRec(s, e){
+  if(s.esRecuperacion || (e.nivel!=='B' && e.nivel!=='C')) return '';
+  const hecho = resultadoRec(s.id, e.studentId);
+  if(hecho) return `<p class="hint">✔ Rindió la recuperación: nivel ${hecho.nivel}</p>`;
+  const si = !!(s.deseaRec && s.deseaRec[e.studentId]);
+  return `<button type="button" class="btn ${si?'':'gold'} rec-btn" data-marcar-ses="${s.id}" data-marcar-est="${e.studentId}" aria-pressed="${si}">${si?'✅ En lista de recuperación (tocar para quitar)':'🔁 Desea recuperación'}</button>`;
+}
+document.addEventListener('click', async ev=>{
+  const b = ev.target.closest('[data-marcar-ses]'); if(!b) return;
+  const id = b.dataset.marcarSes, est = b.dataset.marcarEst;
+  const guardada = state.sessions.find(x=>x.id===id);
+  const s = guardada || state.currentSession; if(!s || s.id!==id) return;
+  s.deseaRec = Object.assign({}, s.deseaRec, {[est]: !(s.deseaRec && s.deseaRec[est])});
+  if(state.currentSession && state.currentSession.id===id) state.currentSession.deseaRec = s.deseaRec;
+  if(guardada) await saveSessions(); else await saveSessionProgress();
+  const e = s.evaluados.find(x=>x.studentId===est);
+  document.querySelectorAll(`[data-marcar-ses="${id}"][data-marcar-est="${est}"]`).forEach(x=>{ x.outerHTML = botonRec(s,e); });
+});
+async function irARecuperacion(){
+  const s = state.currentSession;
+  if(s && !s.esRecuperacion && !state.sessions.some(x=>x.id===s.id)){
+    if(quizQueueIndex < s.seleccionados.length){ alert('Termine la evaluación y guárdela; los marcados aparecerán en la lista de recuperación.'); return; }
+    document.getElementById('btnGuardarSesion').click();
+  }
+  switchTab('recuperacion');
+}
+document.getElementById('btnVerRec').addEventListener('click', irARecuperacion);
 
 /* ============================================================
    INIT
