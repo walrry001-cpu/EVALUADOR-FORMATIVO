@@ -372,6 +372,7 @@
 nav.tabs{overflow-x:auto;}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>.rec-check{display:flex;gap:10px;align-items:center;margin:10px 0 0;}.rec-check input{width:22px;height:22px;flex:none;}a.btn.wa{text-decoration:none;display:inline-block;}</style>
 </head>
 <body>
 
@@ -392,6 +393,7 @@ nav.tabs{overflow-x:auto;}
   <button data-tab="evaluacion">Evaluación</button>
   <button data-tab="pendientes">Pendientes</button>
   <button data-tab="registro">Registro</button>
+  <button data-tab="recuperacion">Recuperación</button>
   <button data-tab="padres">Padres</button>
   <button data-tab="copia">Copia de seguridad</button>
 </nav>
@@ -623,6 +625,16 @@ nav.tabs{overflow-x:auto;}
     </div>
   </section>
 
+  <!-- TAB: RECUPERACION -->
+  <section id="tab-recuperacion" style="display:none;">
+    <div class="card"><h2>🔁 Recuperación voluntaria (niveles C y B)</h2>
+      <p class="hint">No es obligatoria: marque solo a quienes desean rendirla. Los estudiantes con A o AD no aparecen. Usa las mismas preguntas en otro orden.</p>
+      <div id="recList"></div></div>
+    <div class="card"><h2>Resultados de recuperación</h2>
+      <p class="hint">Se guardan aparte; la nota original se conserva en el Registro.</p>
+      <div id="recResultados"></div></div>
+  </section>
+
   <!-- TAB: PADRES -->
   <section id="tab-padres" style="display:none;">
     <div class="card">
@@ -657,7 +669,7 @@ nav.tabs{overflow-x:auto;}
 
 <div class="footer-note">
   Evaluador formativo permanente · I.E. N.° 82019 "La Florida del Inca" · Prof. Walter Rodrigo Arribasplata Chavarry<br>
-  Los datos se guardan en este dispositivo/navegador.<br>Versión 20261205
+  Los datos se guardan en este dispositivo/navegador.<br>Versión 20261205c
 </div>
 
 <script>
@@ -1933,13 +1945,14 @@ document.getElementById('btnConfirmarFilas').addEventListener('click', ()=>{
 
 function switchTab(tab){
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active', b.dataset.tab===tab));
-  ['sesion','evaluacion','pendientes','registro','padres','copia'].forEach(t=>{
+  ['sesion','evaluacion','pendientes','registro','recuperacion','padres','copia'].forEach(t=>{
     const el = document.getElementById('tab-'+t);
     if(el) el.style.display = (t===tab) ? 'block' : 'none';
   });
   if(tab==='pendientes') renderPending();
   if(tab==='registro') renderRegistro();
   if(tab==='padres') renderPadres();
+  if(tab==='recuperacion') renderRecuperacion();
   if(tab==='evaluacion') renderAvisos();
 }
 
@@ -1988,6 +2001,9 @@ function renderQueueUI(){
 }
 
 function renderSelection(){
+  const bg = document.getElementById('btnGuardarSesion');
+  const ya = state.sessions.some(x=>x.id===state.currentSession.id);
+  bg.disabled = ya; bg.textContent = ya ? '✓ Guardado' : 'Guardar en el registro';
   renderQueueUI();
   quizQueueIndex = 0;
   document.getElementById('finishCard').style.display = 'none';
@@ -2236,7 +2252,7 @@ function finishStudent(){
 document.getElementById('btnGuardarSesion').addEventListener('click', async ()=>{
   const s = state.currentSession;
   state.sessions.unshift(s);
-  state.lastSessionEvaluated = s.evaluados.map(e=>e.studentId);
+  if(!s.esRecuperacion) state.lastSessionEvaluated = s.evaluados.map(e=>e.studentId);
   await saveSessions();
   await saveLastEvaluated();
   await clearSessionProgress();
@@ -2273,7 +2289,7 @@ function generarPDF(s){
   doc.text('UGEL CAJAMARCA', margin, y); y+=6;
   doc.text('I.E. N.° 82019 "La Florida del Inca" — Cajamarca, Perú', margin, y); y+=8;
   doc.setFontSize(14);
-  doc.text('Informe de Evaluación Formativa', margin, y); y+=8;
+  doc.text(s.esRecuperacion ? 'Informe de Recuperación (voluntaria)' : 'Informe de Evaluación Formativa', margin, y); y+=8;
 
   doc.setFont('helvetica','normal'); doc.setFontSize(10);
   const fecha = new Date(s.fecha);
@@ -2432,11 +2448,11 @@ async function abrirEvaluacionPorKey(key){
 ============================================================ */
 function renderRegistro(){
   const box = document.getElementById('registroList');
-  if(state.sessions.length === 0){
+  if(!state.sessions.some(s=>!s.esRecuperacion)){
     box.innerHTML = '<div class="empty-state">Aún no has guardado ninguna sesión de evaluación.</div>';
     return;
   }
-  box.innerHTML = state.sessions.map(s=>{
+  box.innerHTML = state.sessions.filter(s=>!s.esRecuperacion).map(s=>{
     const fecha = new Date(s.fecha).toLocaleDateString('es-PE', {day:'2-digit',month:'short',year:'numeric'});
     const tablas = agruparPorFila(s).map(g=>{
       const filasHtml = g.items.map(e=>`
@@ -2583,7 +2599,7 @@ document.getElementById('btnRestaurarBackup').addEventListener('click', async ()
 /* ============================================================
    PWA — instalación en el celular y uso sin internet
 ============================================================ */
-const BUILD_ID = '20261205';
+const BUILD_ID = '20261205c';
 (async function limpiarCacheYRegistrar(){
   // Una sola vez por versión: borra cachés del navegador y service workers anteriores.
   // NO toca los datos guardados (exámenes, registro, sesiones): esos están en localStorage.
@@ -2602,10 +2618,10 @@ const BUILD_ID = '20261205';
   }catch(e){}
   if('serviceWorker' in navigator){
     window.addEventListener('load', ()=>{
-      navigator.serviceWorker.register('sw-v20261205.js').catch(()=>{});
+      navigator.serviceWorker.register('sw-v20261205c.js').catch(()=>{});
     });
     if(document.readyState === 'complete'){
-      navigator.serviceWorker.register('sw-v20261205.js').catch(()=>{});
+      navigator.serviceWorker.register('sw-v20261205c.js').catch(()=>{});
     }
   }
 })();
@@ -2680,7 +2696,7 @@ function mensajePara(s, e, quien){
   const f = fechaHoraDe(s, e);
   const saludo = quien === 'madre' ? 'Estimada madre de familia' : 'Estimado padre de familia';
   const concl = e.detalle ? e.conclusion : conclusionPorTema(s, e);
-  return `${saludo}:\nLe informo que su menor hijo(a) *${e.nombre}* rindió la evaluación formativa.\n\n` +
+  return `${saludo}:\nLe informo que su menor hijo(a) *${e.nombre}* rindió la ${s.esRecuperacion ? 'evaluación de recuperación' : 'evaluación formativa'}.\n\n` +
     `📘 Área: ${s.area}\n📝 Tema: ${s.tema || '—'}\n📅 Fecha: ${f.fecha}\n` + (f.hora ? `🕒 Hora: ${f.hora}\n` : '') +
     `⭐ Nivel de logro: *${e.nivel}* (${e.correctas} de ${cfgArea(s.area).base} preguntas base)\n\n` +
     `*Conclusión descriptiva:*\n${concl}\n\n` +
@@ -2810,6 +2826,86 @@ async function recuperarTelefonos(){
   }catch(e){ out.textContent = '⚠ Clave incorrecta.'; }
 }
 document.getElementById('btnRecuperarTel').addEventListener('click', recuperarTelefonos);
+
+/* ============================================================
+   RECUPERACIÓN VOLUNTARIA — solo estudiantes con nivel C o B
+============================================================ */
+function recuperacionesDe(origenId){ return state.sessions.filter(s=>s.esRecuperacion && s.origenId===origenId); }
+function resultadoRec(origenId, estId){
+  for(const r of recuperacionesDe(origenId)){ const e = r.evaluados.find(x=>x.studentId===estId); if(e) return e; }
+  return null;
+}
+function mensajeInvitacion(s, e){
+  return `Estimado padre / madre de familia:\nSu menor hijo(a) *${e.nombre}* obtuvo el nivel *${e.nivel}* en la evaluación de ${s.area}, tema «${s.tema || '—'}».\n\n` +
+    `Puede rendir una *evaluación de recuperación*. Es *voluntaria* (no obligatoria). Por favor, responda si desea que la rinda.\n\n` +
+    `Atte. Prof. Walter Rodrigo Arribasplata Chavarry\n5.° "E" · I.E. N.° 82019 "La Florida del Inca"`;
+}
+function filaRecuperacion(s, e){
+  const hecho = resultadoRec(s.id, e.studentId);
+  const c = contactos[e.studentId] || {};
+  let botones = '';
+  ['madre','padre'].forEach(q=>extraerCelulares(c[q]).forEach(n=>{
+    botones += `<a class="btn small wa" target="_blank" rel="noopener" href="https://wa.me/51${n}?text=${encodeURIComponent(mensajeInvitacion(s,e))}">💬 Invitar a ${q==='madre'?'mamá':'papá'}</a>`;
+  }));
+  const marcado = s.deseaRec && s.deseaRec[e.studentId];
+  return `<div class="aviso"><span class="badge ${e.nivel}">${e.nivel}</span> <b>${escHTML(e.nombre)}</b>
+    ${hecho ? `<p class="hint">✔ Ya rindió la recuperación: nivel ${hecho.nivel}</p>`
+    : `<label class="rec-check"><input type="checkbox" data-rec-ses="${s.id}" data-rec-est="${e.studentId}" ${marcado?'checked':''}> Desea rendir la recuperación</label>
+       <div class="aviso-botones">${botones || `<button type="button" class="btn outline small" data-tel="${e.studentId}">📞 Agregar teléfono</button>`}</div>`}
+  </div>`;
+}
+function renderRecuperacion(){
+  const lista = state.sessions.filter(s=>!s.esRecuperacion && s.evaluados.some(e=>e.nivel==='B'||e.nivel==='C'));
+  document.getElementById('recList').innerHTML = lista.map(s=>{
+    const items = s.evaluados.filter(e=>e.nivel==='C'||e.nivel==='B').sort((a,b)=>(a.nivel==='C'?0:1)-(b.nivel==='C'?0:1));
+    return `<div class="session-block"><div class="sh"><span class="title">${escHTML(s.area)} · ${escHTML(s.tema||'')}</span>
+      <span class="date">${new Date(s.fecha).toLocaleDateString('es-PE',{day:'2-digit',month:'short',year:'numeric'})}</span></div>
+      ${items.map(e=>filaRecuperacion(s,e)).join('')}
+      <button type="button" class="btn gold" data-rec-tomar="${s.id}" style="margin-top:12px;">▶️ Tomar recuperación a los marcados</button></div>`;
+  }).join('') || '<div class="empty-state">No hay estudiantes con nivel C o B en las evaluaciones guardadas.</div>';
+
+  const hechas = state.sessions.filter(s=>s.esRecuperacion);
+  document.getElementById('recResultados').innerHTML = hechas.map(s=>`<div class="session-block">
+      <div class="sh"><span class="title">${escHTML(s.area)} · ${escHTML(s.tema||'')}</span><span class="date">${new Date(s.fecha).toLocaleDateString('es-PE')}</span></div>
+      ${s.evaluados.map(e=>bloqueAviso(s,e)).join('')}
+      <div class="aviso-botones"><button type="button" class="btn outline small" data-rec-pdf="${s.id}">📄 Informe PDF</button>
+      <button type="button" class="btn outline small" data-rec-del="${s.id}">🗑️ Eliminar</button></div></div>`).join('')
+    || '<div class="empty-state">Aún no hay recuperaciones guardadas.</div>';
+}
+async function tomarRecuperacion(origenId){
+  const o = state.sessions.find(s=>s.id===origenId); if(!o) return;
+  const ids = ROSTER.filter(r=>o.deseaRec && o.deseaRec[r.id] && !resultadoRec(o.id,r.id) &&
+    o.evaluados.some(e=>e.studentId===r.id && (e.nivel==='B'||e.nivel==='C'))).map(r=>r.id);
+  if(!ids.length){ alert('Marque primero a los estudiantes que desean rendir la recuperación.'); return; }
+  const actual = state.currentSession;
+  let pendiente = actual && !state.sessions.some(s=>s.id===actual.id);
+  try{ await storage.get('session_en_curso'); pendiente = true; }catch(e){}
+  if(pendiente && !confirm('Hay una evaluación sin guardar. Si inicia la recuperación, se perderá. ¿Continuar?')) return;
+  const copia = JSON.parse(JSON.stringify(o));
+  const base = cfgArea(o.area).base;
+  const mezclar = p => (p && p.length) ? shuffle(p.slice(0,base)).concat(p.slice(base)) : p; // la adicional queda al final
+  state.currentSession = Object.assign(copia, {
+    id:'REC'+Date.now(), fecha:new Date().toISOString(), fechaSesion:computeLogicalDate(),
+    esRecuperacion:true, origenId:o.id, key:keyDeSesion(o)+'|rec|'+o.id, deseaRec:{},
+    preguntas:mezclar(copia.preguntas), preguntasB:mezclar(copia.preguntasB),
+    seleccionados:ids, evaluados:[], parciales:{}, micropractica:'',
+    seleccion_motivo:`Recuperación voluntaria · ${o.tema || o.area} · ${ids.length} estudiante(s)`
+  });
+  document.getElementById('sesionEnCursoCard').style.display = 'none';
+  switchTab('evaluacion'); renderSelection();
+}
+document.getElementById('tab-recuperacion').addEventListener('change', async ev=>{
+  const i = ev.target; if(!i.dataset.recSes) return;
+  const s = state.sessions.find(x=>x.id===i.dataset.recSes);
+  s.deseaRec = Object.assign({}, s.deseaRec, {[i.dataset.recEst]: i.checked});
+  await saveSessions();
+});
+document.getElementById('tab-recuperacion').addEventListener('click', ev=>{
+  const b = ev.target.closest('button'); if(!b) return;
+  if(b.dataset.recTomar) tomarRecuperacion(b.dataset.recTomar);
+  if(b.dataset.recPdf) generarPDF(state.sessions.find(s=>s.id===b.dataset.recPdf));
+  if(b.dataset.recDel) eliminarSesionRegistro(b.dataset.recDel).then(renderRecuperacion);
+});
 
 /* ============================================================
    INIT
