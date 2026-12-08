@@ -353,6 +353,12 @@
   }
   .field-with-btn{display:flex; gap:8px; align-items:flex-start;}
   .field-with-btn select{flex:1;}
+  .comp-list{flex:1; display:flex; flex-direction:column; gap:6px; min-width:0;}
+  label.comp-opt{display:flex; align-items:flex-start; gap:10px; margin:0; padding:9px 11px; border:1px solid var(--line); border-radius:7px; background:#fffef9; font-size:14px; font-weight:500; text-transform:none; letter-spacing:0; color:var(--ink); cursor:pointer; line-height:1.35;}
+  label.comp-opt input{width:20px; height:20px; flex:none; margin:1px 0 0;}
+  label.comp-opt.on{border-color:var(--navy); background:#eef1f8; font-weight:600;}
+  .comp-count{font-size:12px; color:var(--ink-soft); margin:6px 0 0;}
+  .std-item{margin:0 0 10px;} .std-item:last-of-type{margin-bottom:0;}
   .fila-group{display:flex; gap:4px; flex-shrink:0;}
   .fila-btn{border:1.5px solid var(--line); background:#fff; border-radius:8px; padding:6px 12px; font-weight:700; font-size:13px; cursor:pointer; color:var(--ink-soft); min-width:42px; font-family:inherit;}
   .fila-btn.on-A{background:var(--navy); color:#fff; border-color:var(--navy);}
@@ -464,11 +470,12 @@ nav.tabs{overflow-x:auto;}
           <input type="text" id="grado" value="5.° grado de primaria (V ciclo)">
         </div>
       </div>
-      <label>Competencia trabajada</label>
+      <label>Competencias trabajadas (marca una o varias)</label>
       <div class="field-with-btn">
-        <select id="competencia"></select>
+        <div class="comp-list" id="competencia"></div>
         <button class="btn outline small" id="btnCapacidades" type="button" style="white-space:nowrap;">📋 Ver capacidades</button>
       </div>
+      <div class="comp-count" id="compCount"></div>
       <div class="capacidades-box" id="capacidadesBox" style="display:none;"></div>
 
       <label>Tema de la clase de hoy</label>
@@ -659,7 +666,7 @@ nav.tabs{overflow-x:auto;}
 
 <div class="footer-note">
   Evaluador formativo permanente · I.E. N.° 82019 "La Florida del Inca" · Prof. Walter Rodrigo Arribasplata Chavarry<br>
-  Los datos se guardan en este dispositivo/navegador.<br>Versión 20261205d
+  Los datos se guardan en este dispositivo/navegador.<br>Versión 20261208a
 </div>
 
 <script>
@@ -913,17 +920,65 @@ const COMPETENCIAS_POR_AREA = {
   ]
 };
 
+const SEP_COMP = ' + ';
+function getCompetenciasSel(){
+  return Array.from(document.querySelectorAll('#competencia input[type=checkbox]:checked')).map(i=>i.value);
+}
+function textoCompetencias(arr){ return (arr||getCompetenciasSel()).join(SEP_COMP); }
+function setCompetenciasSel(valor){
+  let arr = Array.isArray(valor) ? valor : String(valor||'').split(SEP_COMP).map(x=>x.trim()).filter(Boolean);
+  document.querySelectorAll('#competencia input[type=checkbox]').forEach(i=>{ i.checked = arr.includes(i.value); });
+  actualizarMarcasComp();
+}
+function actualizarMarcasComp(){
+  document.querySelectorAll('#competencia label.comp-opt').forEach(l=>{
+    l.classList.toggle('on', l.querySelector('input').checked);
+  });
+  const n = getCompetenciasSel().length;
+  const el = document.getElementById('compCount');
+  if(el) el.textContent = n===0 ? 'Marca al menos una competencia.' : (n===1 ? '1 competencia seleccionada.' : n+' competencias seleccionadas: el examen evaluará todas.');
+}
+// Une estándar, fuente, capacidades y rúbrica de las competencias elegidas
+function datosCompetencias(arr){
+  const lista = (arr||getCompetenciasSel());
+  const ests = lista.map(c=>({c, e:MINEDU_ESTANDARES[c]})).filter(x=>x.e);
+  const unico = lista.length===1;
+  const capacidades = [];
+  ests.forEach(x=>(x.e.capacidades||[]).forEach(cap=>{ if(!capacidades.includes(cap)) capacidades.push(cap); }));
+  const fuentes = [];
+  ests.forEach(x=>{ if(x.e.fuente && !fuentes.includes(x.e.fuente)) fuentes.push(x.e.fuente); });
+  const rubrica = {};
+  ['C','B','A','AD'].forEach(n=>{
+    const partes = ests.filter(x=>x.e.rubrica && x.e.rubrica[n]);
+    rubrica[n] = unico ? (partes[0]?partes[0].e.rubrica[n]:'') : partes.map(x=>x.c+': '+x.e.rubrica[n]).join(' | ');
+  });
+  return {
+    lista, ests, capacidades,
+    estandar: unico ? (ests[0]?ests[0].e.estandar:'') : ests.map(x=>x.c+': '+x.e.estandar).join('\n\n'),
+    fuente: fuentes.join(' · '),
+    rubrica: ests.length ? rubrica : {}
+  };
+}
+function htmlEstandar(arr){
+  const d = datosCompetencias(arr);
+  if(!d.ests.length) return '';
+  const cuerpo = d.ests.length===1 ? d.ests[0].e.estandar
+    : d.ests.map(x=>`<div class="std-item"><b>${x.c}</b><br>${x.e.estandar}</div>`).join('');
+  return `${cuerpo}<span class="src">Fuente: ${d.fuente}</span>`;
+}
 function populateCompetencias(){
   const area = document.getElementById('area').value;
-  const sel = document.getElementById('competencia');
+  const cont = document.getElementById('competencia');
   const opciones = COMPETENCIAS_POR_AREA[area] || [];
-  sel.innerHTML = opciones.map(c=>`<option value="${c}">${c}</option>`).join('');
+  cont.innerHTML = opciones.map((c,i)=>`<label class="comp-opt"><input type="checkbox" value="${c.replace(/"/g,'&quot;')}"${opciones.length===1?' checked':''}><span>${c}</span></label>`).join('');
   document.getElementById('capacidadesBox').style.display = 'none';
   document.getElementById('capacidadesBox').innerHTML = '';
   fetchedCapacidades = [];
+  actualizarMarcasComp();
 }
 document.getElementById('area').addEventListener('change', populateCompetencias);
 document.getElementById('competencia').addEventListener('change', ()=>{
+  actualizarMarcasComp();
   document.getElementById('capacidadesBox').style.display = 'none';
   document.getElementById('capacidadesBox').innerHTML = '';
   fetchedCapacidades = [];
@@ -1158,23 +1213,20 @@ document.getElementById('btnGenerar').addEventListener('click', prepararSesion);
 async function prepararSesion(){
   const area = document.getElementById('area').value;
   const grado = document.getElementById('grado').value;
-  const competencia = document.getElementById('competencia').value.trim();
+  const competencia = textoCompetencias();
   const tema = document.getElementById('tema').value.trim();
 
-  if(!competencia){ setError('Selecciona la competencia trabajada.'); return; }
+  if(!competencia){ setError('Marca al menos una competencia trabajada.'); return; }
   if(!tema){ setError('Escribe el tema de la clase de hoy.'); return; }
 
   setError('');
   document.getElementById('previewCard').style.display = 'none';
 
   // 1) Estándar oficial: viene de la base local, no requiere internet
-  const est = MINEDU_ESTANDARES[competencia];
-  if(est){
-    fetchedCapacidades = est.capacidades || [];
-    document.getElementById('standardText').innerHTML = `
-      ${est.estandar}
-      <span class="src">Fuente: ${est.fuente}</span>
-    `;
+  const datosComp = datosCompetencias();
+  if(datosComp.ests.length){
+    fetchedCapacidades = datosComp.capacidades;
+    document.getElementById('standardText').innerHTML = htmlEstandar();
     document.getElementById('standardCard').style.display = 'block';
   } else {
     document.getElementById('standardCard').style.display = 'none';
@@ -1564,7 +1616,7 @@ function abrirExamenGuardado(it, box){
   // Restaura TODOS los campos del formulario, no solo las preguntas
   if(d.area) document.getElementById('area').value = d.area;
   populateCompetencias();
-  if(d.competencia) document.getElementById('competencia').value = d.competencia;
+  if(d.competencias || d.competencia) setCompetenciasSel(d.competencias || d.competencia);
   if(d.grado) document.getElementById('grado').value = fixGrado(d.grado);
   document.getElementById('tema').value = d.tema || '';
   if(d.thresholds){
@@ -1572,10 +1624,10 @@ function abrirExamenGuardado(it, box){
     document.getElementById('thA').value = d.thresholds.A ?? 75;
   }
 
-  const est = MINEDU_ESTANDARES[d.competencia];
-  if(est){
-    fetchedCapacidades = est.capacidades || [];
-    document.getElementById('standardText').innerHTML = `${est.estandar}<span class="src">Fuente: ${est.fuente}</span>`;
+  const datosG = datosCompetencias();
+  if(datosG.ests.length){
+    fetchedCapacidades = datosG.capacidades;
+    document.getElementById('standardText').innerHTML = htmlEstandar();
     document.getElementById('standardCard').style.display = 'block';
   }
 
@@ -1640,7 +1692,8 @@ document.getElementById('btnGuardarBanco').addEventListener('click', async ()=>{
     foto: fotoTemaBase64,
     area: document.getElementById('area').value,
     grado: document.getElementById('grado').value,
-    competencia: document.getElementById('competencia').value.trim(),
+    competencia: textoCompetencias(),
+    competencias: getCompetenciasSel(),
     tema: document.getElementById('tema').value.trim(),
     thresholds: {
       B: Number(document.getElementById('thB').value),
@@ -1670,16 +1723,17 @@ document.getElementById('btnComenzarEvaluacion').addEventListener('click', ()=>{
 
   const area = document.getElementById('area').value;
   const grado = document.getElementById('grado').value;
-  const competencia = document.getElementById('competencia').value.trim();
+  const competencias = getCompetenciasSel();
+  const competencia = textoCompetencias(competencias);
   const tema = document.getElementById('tema').value.trim();
-  const est = MINEDU_ESTANDARES[competencia] || {};
+  const est = datosCompetencias(competencias);
 
   state.currentSession = {
     id: 'SES'+Date.now(),
     fecha: new Date().toISOString(),
     fechaSesion: state.sessionDate || computeLogicalDate(),
-    area, grado, competencia, tema,
-    capacidades: fetchedCapacidades.slice(),
+    area, grado, competencia, competencias, tema,
+    capacidades: (est.capacidades && est.capacidades.length ? est.capacidades : fetchedCapacidades).slice(),
     estandar: est.estandar || '',
     fuente: est.fuente || '',
     rubrica: est.rubrica || {},
@@ -1726,21 +1780,20 @@ function renderQuestionsPreview(){
 document.getElementById('btnCapacidades').addEventListener('click', mostrarCapacidades);
 
 function mostrarCapacidades(){
-  const competencia = document.getElementById('competencia').value;
+  const sel = getCompetenciasSel();
   const box = document.getElementById('capacidadesBox');
-  if(!competencia) return;
+  if(!sel.length){ box.style.display='block'; box.innerHTML = `<div class="error-box">Marca al menos una competencia.</div>`; return; }
 
-  const est = MINEDU_ESTANDARES[competencia];
+  const d = datosCompetencias(sel);
   box.style.display = 'block';
-  if(est){
-    fetchedCapacidades = est.capacidades || [];
-    box.innerHTML = `
-      <b>Capacidades de "${competencia}":</b>
-      <ul>${(est.capacidades||[]).map(c=>`<li>${c}</li>`).join('')}</ul>
-      <span class="src">Fuente: ${est.fuente}</span>
-    `;
+  if(d.ests.length){
+    fetchedCapacidades = d.capacidades;
+    box.innerHTML = d.ests.map(x=>`
+      <div class="std-item"><b>Capacidades de "${x.c}":</b>
+      <ul>${(x.e.capacidades||[]).map(c=>`<li>${c}</li>`).join('')}</ul></div>`).join('') +
+      `<span class="src">Fuente: ${d.fuente}</span>`;
   } else {
-    box.innerHTML = `<div class="error-box">No hay datos locales cargados para esta competencia todavía.</div>`;
+    box.innerHTML = `<div class="error-box">No hay datos locales cargados para estas competencias todavía.</div>`;
   }
 }
 
@@ -2252,7 +2305,8 @@ function generarPDF(s){
   doc.text(`Fecha de evaluación / asistencia: ${fechaSesionTxt}`, margin, y); y+=6;
   doc.text(`Grado/Sección: ${fixGrado(s.grado)} — Sección "E"`, margin, y); y+=6;
   doc.text(`Área: ${s.area}`, margin, y); y+=6;
-  doc.text(`Competencia: ${s.competencia}`, margin, y); y+=6;
+  const compLines = doc.splitTextToSize(`${s.competencia.includes(' + ') ? 'Competencias' : 'Competencia'}: ${s.competencia}`, 180);
+  doc.text(compLines, margin, y); y += compLines.length*5 + 1;
   doc.text(`Tema de la clase: ${s.tema || ''}`, margin, y); y+=6;
 
   if(s.capacidades && s.capacidades.length){
@@ -2466,7 +2520,7 @@ function volverATomarSesion(sesionId){
 
   document.getElementById('area').value = s.area;
   populateCompetencias();
-  document.getElementById('competencia').value = s.competencia;
+  setCompetenciasSel(s.competencias || s.competencia);
   document.getElementById('grado').value = fixGrado(s.grado) || '5.° grado de primaria (V ciclo)';
   document.getElementById('tema').value = s.tema || '';
   document.getElementById('thB').value = (s.thresholds && s.thresholds.B) ?? 50;
@@ -2474,7 +2528,7 @@ function volverATomarSesion(sesionId){
 
   if(s.estandar){
     fetchedCapacidades = s.capacidades || [];
-    document.getElementById('standardText').innerHTML = `${s.estandar}<span class="src">Fuente: ${s.fuente||''}</span>`;
+    document.getElementById('standardText').innerHTML = `${String(s.estandar).replace(/\n\n/g,'<br><br>')}<span class="src">Fuente: ${s.fuente||''}</span>`;
     document.getElementById('standardCard').style.display = 'block';
   }
 
@@ -2545,7 +2599,7 @@ document.getElementById('btnRestaurarBackup').addEventListener('click', async ()
 /* ============================================================
    PWA — instalación en el celular y uso sin internet
 ============================================================ */
-const BUILD_ID = '20261205d';
+const BUILD_ID = '20261208a';
 (async function limpiarCacheYRegistrar(){
   // Una sola vez por versión: borra cachés del navegador y service workers anteriores.
   // NO toca los datos guardados (exámenes, registro, sesiones): esos están en localStorage.
@@ -2564,10 +2618,10 @@ const BUILD_ID = '20261205d';
   }catch(e){}
   if('serviceWorker' in navigator){
     window.addEventListener('load', ()=>{
-      navigator.serviceWorker.register('sw-v20261205d.js').catch(()=>{});
+      navigator.serviceWorker.register('sw-v20261208a.js').catch(()=>{});
     });
     if(document.readyState === 'complete'){
-      navigator.serviceWorker.register('sw-v20261205d.js').catch(()=>{});
+      navigator.serviceWorker.register('sw-v20261208a.js').catch(()=>{});
     }
   }
 })();
@@ -2617,7 +2671,8 @@ function conclusionPorTema(s, e){
     B:  `En casa, repasen juntos el tema «${tema}» unos 15 minutos al día, empezando por lo que falta reforzar.`,
     C:  `En casa, repasen paso a paso el tema «${tema}» con su cuaderno, 15 a 20 minutos al día; en el aula se le dará reforzamiento.`
   };
-  let t = `En la competencia "${comp}", ${e.nombre} ${frases[e.nivel] || ''}. Respondió correctamente ${e.correctas} de ${base} preguntas base.`;
+  const variasComp = String(comp||'').includes(' + ');
+  let t = `En ${variasComp ? 'las competencias' : 'la competencia'} "${comp}", ${e.nombre} ${frases[e.nivel] || ''}. Respondió correctamente ${e.correctas} de ${base} preguntas base.`;
   if(e.bono === false) t += ' No acertó la pregunta adicional, por lo que se mantiene en el nivel A.';
   const det = (e.detalle || []).filter(d=>!d.bono);
   const si = det.filter(d=>d.ok).map(d=>citaPregunta(d.pregunta));
